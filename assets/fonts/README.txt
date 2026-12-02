@@ -1,0 +1,1 @@
+Place your existing font files here: Barlow-Regular.ttf, Barlow-SemiBold.ttf, MuseoModerno.ttf (variable). The CSS also checks installed fonts and has system fallbacks. No font binaries are included. You can obtain these open-source families from Google Fonts yourself.

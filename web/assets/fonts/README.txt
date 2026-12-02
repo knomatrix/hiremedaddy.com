@@ -1,0 +1,1 @@
+Run setup.bat (or scripts\get-fonts.ps1) to download Barlow and MuseoModerno from the Google Fonts project, with their SIL Open Font License notices. Fonts are loaded from this folder; the system font is used if the download has not completed.
