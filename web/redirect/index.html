@@ -651,43 +651,56 @@ h1 {
 "use strict";
 
 
-/* READ URL PARAMETERS */
-
-const params = new URLSearchParams(
-    window.location.search
-);
-
-const get = key => (params.get(key) || "").trim();
-
+/* DECODE COMPRESSED URL PAYLOAD */
 const el = id => document.getElementById(id);
-
-
 function put(id, value, fallback = "Unspecified") {
-
     el(id).textContent = value || fallback;
-
 }
 
+async function decodeJob(token) {
+    if (!token || token.length > 65536 || !/^[A-Za-z0-9_-]+$/.test(token) || token.length % 4 === 1) {
+        throw new Error("Invalid encoded job");
+    }
+    const base64 = token.replace(/-/g, "+").replace(/_/g, "/");
+    const binary = atob(base64 + "=".repeat((4 - base64.length % 4) % 4));
+    const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+    const reader = new Blob([bytes]).stream()
+        .pipeThrough(new DecompressionStream("deflate")).getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+        while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > 262144) throw new Error("Job payload too large");
+            chunks.push(value);
+        }
+    } catch (error) {
+        await reader.cancel().catch(() => {});
+        throw error;
+    } finally {
+        reader.releaseLock();
+    }
+    const raw = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        raw.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    const values = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(raw));
+    if (!Array.isArray(values) || values.length !== 12 || !values.every(v => typeof v === "string")) {
+        throw new Error("Invalid job data");
+    }
+    const keys = ["title", "company", "date", "location", "country", "function",
+                  "level", "mode", "industry", "meta", "url", "companyId"];
+    return Object.fromEntries(keys.map((key, i) => [key, values[i].trim()]));
+}
 
-/* JOB DATA */
-
-const job = {
-
-    title:     get("a"),
-    company:   get("b"),
-    date:      get("c"),
-    location:  get("d"),
-    country:   get("e"),
-    function:  get("f"),
-    level:     get("g"),
-    mode:      get("h"),
-    industry:  get("i"),
-    meta:      get("j"),
-    url:       get("k"),
-    companyId: get("l")
-
-};
-
+async function initialize() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.getAll("q").length !== 1) throw new Error("Missing or duplicate job payload");
+    const job = await decodeJob(params.get("q"));
 
 /* DISPLAY JOB INFORMATION */
 
@@ -869,15 +882,7 @@ put("country", countryNames.join(", "));
 
 /* ORIGINAL CAREER PAGE URL */
 
-/*
-    URLSearchParams automatically decodes
-    the encoded k parameter.
-
-    Do NOT call decodeURIComponent again.
-
-    The original career page's own query
-    parameters and fragments are preserved.
-*/
+/* Validate the decoded career URL without additional URL decoding. */
 
 async function validateDestination() {
     const apply = el("apply");
@@ -917,7 +922,16 @@ async function validateDestination() {
     }
 }
 
-validateDestination();
+await validateDestination();
+}
+
+initialize().catch(error => {
+    put("title", "Invalid job link");
+    put("destination", "Unverified career page — redirect blocked");
+    el("apply").removeAttribute("href");
+    el("apply").setAttribute("aria-disabled", "true");
+    console.warn("HireMeDaddy redirect blocked:", error.message);
+});
 
 </script>
 
